@@ -9,6 +9,7 @@
 // ------------------------------------------------------------------------------
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using LibMMD.Material;
 using UnityEngine;
@@ -24,19 +25,27 @@ namespace LibMMD.Unity3D
 			_textureLoader = textureLoader;
 		}
 
-		public UnityEngine.Material LoadMaterial(MmdMaterial mmdMaterial, MmdUnityConfig config) {
+		// Pixels are read once per texture; results are cached per UV region.
+		private readonly Dictionary<Texture, Color32[]> _texturePixels = new Dictionary<Texture, Color32[]>();
+		private readonly Dictionary<Texture, bool> _textureHasAlpha = new Dictionary<Texture, bool>();
+		private readonly Dictionary<MaterialUvRegion, bool> _regionHasAlpha = new Dictionary<MaterialUvRegion, bool>();
+
+		// uvRegion limits the texture transparency test to the texels the material
+		// draws. Without it the whole texture is tested, so atlas textures with
+		// empty areas would put every material using them on the transparent shader.
+		public UnityEngine.Material LoadMaterial(MmdMaterial mmdMaterial, MmdUnityConfig config, MaterialUvRegion uvRegion = null) {
 			var mainTexture = _textureLoader.LoadTexture(mmdMaterial.Texture);
 			var isTransparent = mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
-			                     IsTextireTransparent(mainTexture);
+			                     IsTextureTransparent(mainTexture, uvRegion);
 			var material = new UnityEngine.Material (GetShader (mmdMaterial, config, isTransparent));
 			ConfigMaterial(mmdMaterial, config, material, mainTexture);
 			return material;
 		}
-		public void RefreshMaterialConfig(MmdMaterial mmdMaterial,MmdUnityConfig config, UnityEngine.Material material)
+		public void RefreshMaterialConfig(MmdMaterial mmdMaterial,MmdUnityConfig config, UnityEngine.Material material, MaterialUvRegion uvRegion = null)
 		{
 			var mainTexture = _textureLoader.LoadTexture(mmdMaterial.Texture);
 			var isTransparent = mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
-			                    IsTextireTransparent(mainTexture);
+			                    IsTextureTransparent(mainTexture, uvRegion);
 			var shaderName = BuildShaderName(mmdMaterial, config, isTransparent);
 			if (!material.shader.name.Equals(shaderName))
 			{
@@ -156,24 +165,131 @@ namespace LibMMD.Unity3D
 			return shaderName;
 		}
 
-		private static bool IsTextireTransparent(Texture texture) {
-			try {
-				var tex2D = texture as Texture2D;
-				if (tex2D == null) {
-					return false;
-				}
-				var pixels = tex2D.GetPixels ();
+		private const byte OpaqueAlpha = 253; // Same threshold as the former color.a < 0.99 test.
+
+		private bool IsTextureTransparent(Texture texture, MaterialUvRegion region) {
+			var pixels = GetPixels(texture);
+			if (pixels == null) return false;
+			bool hasAlpha;
+			if (!_textureHasAlpha.TryGetValue(texture, out hasAlpha)) {
+				hasAlpha = false;
 				foreach (var color in pixels) {
-					if (color.a < 0.99f) {
-						return true;
+					if (color.a < OpaqueAlpha) { hasAlpha = true; break; }
+				}
+				_textureHasAlpha.Add(texture, hasAlpha);
+			}
+			if (!hasAlpha || region == null) return hasAlpha;
+			bool result;
+			if (!_regionHasAlpha.TryGetValue(region, out result)) {
+				result = region.HasTransparentTexel(pixels, texture.width, texture.height, OpaqueAlpha);
+				_regionHasAlpha.Add(region, result);
+			}
+			return result;
+		}
+
+		private Color32[] GetPixels(Texture texture) {
+			var tex2D = texture as Texture2D;
+			if (tex2D == null) return null;
+			Color32[] pixels;
+			if (_texturePixels.TryGetValue(texture, out pixels)) return pixels;
+			try {
+				pixels = tex2D.GetPixels32();
+			} catch {
+				pixels = null; // Not readable: keep the former behaviour of treating it as opaque.
+			}
+			_texturePixels.Add(texture, pixels);
+			return pixels;
+		}
+	}
+
+	// The triangles of one material, in Unity UV space (v up, as sampled by the mesh).
+	public sealed class MaterialUvRegion
+	{
+		private readonly Vector2[] _uv;
+		private readonly int[] _triangles;
+		private readonly int _start;
+		private readonly int _count;
+
+		public MaterialUvRegion(Vector2[] uv, int[] triangles, int start, int count)
+		{
+			_uv = uv;
+			_triangles = triangles;
+			_start = start;
+			_count = count;
+		}
+
+		// Tests texels whose centers lie within one texel of a triangle, so
+		// bilinear filtering at the triangle border is accounted for.
+		public bool HasTransparentTexel(Color32[] pixels, int width, int height, byte opaqueAlpha)
+		{
+			if (pixels.Length < width * height || width <= 0 || height <= 0) return false;
+			const float margin = 1.0f;
+			var end = Math.Min(_start + _count, _triangles.Length) - 2;
+			for (var t = _start; t < end; t += 3)
+			{
+				var a = Texel(_triangles[t], width, height);
+				var b = Texel(_triangles[t + 1], width, height);
+				var c = Texel(_triangles[t + 2], width, height);
+				var rawMinX = Mathf.Min(a.x, Mathf.Min(b.x, c.x));
+				var rawMaxX = Mathf.Max(a.x, Mathf.Max(b.x, c.x));
+				var rawMinY = Mathf.Min(a.y, Mathf.Min(b.y, c.y));
+				var rawMaxY = Mathf.Max(a.y, Mathf.Max(b.y, c.y));
+				// Wrap only triangles that really repeat the texture; a triangle that
+				// merely touches the border must not test texels on the opposite side.
+				var wrapX = rawMinX < 0 || rawMaxX > width;
+				var wrapY = rawMinY < 0 || rawMaxY > height;
+				var minX = Mathf.FloorToInt(rawMinX - margin);
+				var maxX = Mathf.CeilToInt(rawMaxX + margin);
+				var minY = Mathf.FloorToInt(rawMinY - margin);
+				var maxY = Mathf.CeilToInt(rawMaxY + margin);
+				if ((long) (maxX - minX) * (maxY - minY) >= (long) width * height)
+				{
+					return true; // Tiles the whole texture, which is known to contain alpha.
+				}
+				var area = Cross(b - a, c - a);
+				var sign = area < 0 ? -1f : 1f;
+				var degenerate = Mathf.Abs(area) < 1e-6f;
+				for (var y = minY; y < maxY; y++)
+				{
+					for (var x = minX; x < maxX; x++)
+					{
+						var p = new Vector2(x + 0.5f, y + 0.5f);
+						if (!degenerate && (EdgeDistance(a, b, p, sign) < -margin || EdgeDistance(b, c, p, sign) < -margin ||
+						                    EdgeDistance(c, a, p, sign) < -margin)) continue;
+						var px = wrapX ? Wrap(x, width) : Mathf.Clamp(x, 0, width - 1);
+						var py = wrapY ? Wrap(y, height) : Mathf.Clamp(y, 0, height - 1);
+						if (pixels[py * width + px].a < opaqueAlpha) return true;
 					}
 				}
-			} catch {
-				
 			}
 			return false;
 		}
+
+		private Vector2 Texel(int vertex, int width, int height)
+		{
+			var uv = _uv[vertex];
+			return new Vector2(uv.x * width, uv.y * height);
+		}
+
+		private static float Cross(Vector2 a, Vector2 b)
+		{
+			return a.x * b.y - a.y * b.x;
+		}
+
+		// Signed distance from p to edge (from, to); positive on the triangle's inner side.
+		private static float EdgeDistance(Vector2 from, Vector2 to, Vector2 p, float sign)
+		{
+			var edge = to - from;
+			var length = edge.magnitude;
+			if (length < 1e-6f) return 0;
+			return sign * Cross(edge, p - from) / length;
+		}
+
+		private static int Wrap(int value, int size)
+		{
+			value %= size;
+			return value < 0 ? value + size : value;
+		}
 	}
-		
 }
 

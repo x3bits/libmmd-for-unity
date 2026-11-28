@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -56,6 +56,7 @@ namespace LibMMD.Unity3D
         private MmdMotion _motion;
         private MotionPlayer _motionPlayer;
         private double _playTime;
+        private MaterialUvRegion[] _partUvRegions;
         private List<List<int>> _partIndexes;
         private List<Vector3[]> _partMorphVertexCache;
         private MaterialLoader _materialLoader;
@@ -394,6 +395,14 @@ namespace LibMMD.Unity3D
                 Utils.MmdUvToUnityUv(uv, uvVec);
                 FillPartMeshes(triangleCount, triangles, uv);
             }
+            var regionUv = new Vector2[_model.Vertices.Length];
+            Utils.MmdUvToUnityUv(ExtratUv(_model.Vertices), regionUv);
+            _partUvRegions = new MaterialUvRegion[_model.Parts.Length];
+            for (var i = 0; i < _model.Parts.Length; i++)
+            {
+                var part = _model.Parts[i];
+                _partUvRegions[i] = new MaterialUvRegion(regionUv, _model.TriangleIndexes, part.BaseShift, part.TriangleIndexNum);
+            }
             _poser = new Poser(_model);
             _physicsReactor = new BulletPyhsicsReactor();
             _physicsReactor.AddPoser(_poser);
@@ -417,7 +426,7 @@ namespace LibMMD.Unity3D
             var ret = new UnityEngine.Material[_model.Parts.Length];
             for (var i = 0; i < _model.Parts.Length; i++)
             {
-                ret[i] = _materialLoader.LoadMaterial(_model.Parts[i].Material, config);
+                ret[i] = _materialLoader.LoadMaterial(_model.Parts[i].Material, config, PartUvRegion(i));
                 //Debug.LogFormat("material {0} render queue {1}", i, ret[i].renderQueue);
             }
             return ret;
@@ -436,8 +445,13 @@ namespace LibMMD.Unity3D
             }
             for (var i = 0; i < _model.Parts.Length; i++)
             {
-                _materialLoader.RefreshMaterialConfig(_model.Parts[i].Material, config, materials[i]);
+                _materialLoader.RefreshMaterialConfig(_model.Parts[i].Material, config, materials[i], PartUvRegion(i));
             }
+        }
+
+        private MaterialUvRegion PartUvRegion(int index)
+        {
+            return _partUvRegions != null && index < _partUvRegions.Length ? _partUvRegions[index] : null;
         }
 
         private void FillSubMesh(Mesh mesh, int triangleCount, int[] triangles)
