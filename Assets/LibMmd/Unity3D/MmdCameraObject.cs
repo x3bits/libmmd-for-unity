@@ -1,4 +1,4 @@
-﻿using LibMMD.Motion;
+using LibMMD.Motion;
 using LibMMD.Reader;
 using UnityEngine;
 
@@ -10,6 +10,11 @@ namespace LibMMD.Unity3D
         public bool Playing = false;
         private double _playTime;
         private Camera _camera;
+        public double MotionDuration
+        {
+            get { return _cameraMotion == null || _cameraMotion.KeyFrames.Count == 0 ? 0 :
+                _cameraMotion.KeyFrames[_cameraMotion.KeyFrames.Count - 1].Key / 30.0; }
+        }
 
         public static GameObject CreateGameObject(string name = "MMDCameraObject")
         {

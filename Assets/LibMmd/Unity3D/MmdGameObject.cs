@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -23,6 +23,11 @@ namespace LibMMD.Unity3D
         public delegate void MmdEventDelegate(MmdEvent mmdEvent);
         public bool AutoPhysicsStepLength = true;
         public bool Playing;
+        public AudioSource AudioTimeSource { get; set; }
+        public Func<double> PlaybackTimeSource { get; set; }
+        public bool SmoothMediaClock = true;
+        private readonly MediaClockSmoother _mediaClock = new MediaClockSmoother();
+        public double MotionDuration { get { return _motion == null ? 0 : _motion.Length / 30.0; } }
         public int PhysicsCacheFrameSize = 300;
         public PhysicsModeEnum PhysicsMode = PhysicsModeEnum.Bullet;
         public float PhysicsFps = 120.0f;
@@ -150,6 +155,7 @@ namespace LibMMD.Unity3D
                 ResetMotionPlayer();
             }
             _playTime = 0.0;
+            _mediaClock.Reset();
             RestartBonePoseCalculation(0.0f, 1 / PhysicsFps);
             UpdateBones();
             return true;
@@ -215,6 +221,7 @@ namespace LibMMD.Unity3D
             MotionPath = path;
             var hasMotionData = LoadMotionKernal(path);
             _playTime = 0.0;
+            _mediaClock.Reset();
             UpdateBones();
             UpdateMesh(_playTime);
             if (hasMotionData)
@@ -229,6 +236,7 @@ namespace LibMMD.Unity3D
             ReleaseBonePoseFile();
             var pose = VpdReader.Read(path);
             _playTime = 0.0;
+            _mediaClock.Reset();
             UpdateBones();
             ResetMesh();
             RestartBonePoseCalculation(pose, 1.0f / PhysicsFps);
@@ -268,7 +276,12 @@ namespace LibMMD.Unity3D
                 return;
             }
             var deltaTime = Time.deltaTime;
-            _playTime += deltaTime;
+            if (PlaybackTimeSource != null) _playTime = SmoothMediaTime(Math.Max(0, PlaybackTimeSource()), deltaTime);
+            else if (AudioTimeSource != null && AudioTimeSource.clip != null)
+            {
+                if (AudioTimeSource.isPlaying) _playTime = SmoothMediaTime(AudioTimeSource.time, deltaTime);
+            }
+            else _playTime += deltaTime;
             if (_bonePoseFileStorage != null)
             {
                 var poses = _bonePoseFileStorage.GetBonePose(_playTime);
@@ -300,6 +313,12 @@ namespace LibMMD.Unity3D
                 }
                 UpdateMesh(_playTime);
             }
+        }
+
+        private double SmoothMediaTime(double mediaTime, double deltaTime)
+        {
+            _mediaClock.Enabled = SmoothMediaClock;
+            return _mediaClock.Update(mediaTime, deltaTime);
         }
 
         private void OnDestroy()
@@ -791,6 +810,7 @@ namespace LibMMD.Unity3D
             }
             StopBonePoseCalculation();
             _playTime = 0.0;
+            _mediaClock.Reset();
             _restStepTime = 0.0f;
             _motionPlayer.SeekFrame(0);
             _poser.PrePhysicsPosing();
@@ -811,12 +831,15 @@ namespace LibMMD.Unity3D
         {
             StopBonePoseCalculation();
             _playTime = pos;
+            _mediaClock.Reset();
             _restStepTime = 0.0f;
             _motionPlayer.SeekTime(_playTime);
             _poser.PrePhysicsPosing();
             _physicsReactor.Reset();
             _poser.PostPhysicsPosing();
-            StartBonePoseCalculation(0.0, 1.0f / PhysicsFps);
+            UpdateMesh(_playTime);
+            UpdateBones();
+            StartBonePoseCalculation(_playTime, 1.0f / PhysicsFps);
             //_poser.Deform();
         }
 
