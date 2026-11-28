@@ -75,6 +75,49 @@ public static class MmdTransparencyRegression
                 report += "PASS: public material load and outline toggles preserve material order\n";
             }
             finally { foreach (var m in materials) UnityEngine.Object.DestroyImmediate(m); }
+            // A PMX material starts opaque, but a VMD material morph can hide it.
+            var opacitySource = new LibMMD.Material.MmdMaterial {
+                DiffuseColor=Color.white, AmbientColor=Color.white, EdgeColor=Color.black, DrawEdge=true, DrawDoubleFace=true
+            };
+            var opacityModel = new LibMMD.Model.MmdModel {
+                Parts=new[] {new LibMMD.Model.Part {Material=opacitySource}},
+                Morphs=new[] {new LibMMD.Model.Morph {Name="hide",Type=LibMMD.Model.Morph.MorphType.MorphTypeMaterial,
+                    MorphDatas=new LibMMD.Model.Morph.MorphData[] {new LibMMD.Model.Morph.MaterialMorph {
+                        MaterialIndex=0, Method=LibMMD.Model.Morph.MaterialMorph.MaterialMorphMethod.MorphMatMul,
+                        Diffuse=new Color(1,1,1,0), EdgeColor=new Color(1,1,1,0)
+                    }}}}
+            };
+            var opacityMotion = new LibMMD.Motion.MmdMotion();
+            opacityMotion.MorphMotions["hide"] = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int,LibMMD.Motion.MorphKeyframe>> {
+                new System.Collections.Generic.KeyValuePair<int,LibMMD.Motion.MorphKeyframe>(0,new LibMMD.Motion.MorphKeyframe {Weight=0,WInterpolator=new LibMMD.Motion.Interpolator()}),
+                new System.Collections.Generic.KeyValuePair<int,LibMMD.Motion.MorphKeyframe>(30,new LibMMD.Motion.MorphKeyframe {Weight=1,WInterpolator=new LibMMD.Motion.Interpolator()})
+            };
+            typeof(LibMMD.Unity3D.MmdGameObject).GetField("_model",flags).SetValue(controller,opacityModel);
+            typeof(LibMMD.Unity3D.MmdGameObject).GetField("_motion",flags).SetValue(controller,opacityMotion);
+            typeof(LibMMD.Unity3D.MmdGameObject).GetField("_materialOpacityMorph",flags).SetValue(controller,new LibMMD.Motion.MaterialOpacityMorph(opacityModel));
+            var opacityMaterials = controller.LoadMaterials(new LibMMD.Unity3D.MmdUnityConfig {EnableCastShadow=LibMMD.Unity3D.MmdConfigSwitch.ForceFalse});
+            try
+            {
+                var cloth = opacityMaterials[0]; cloth.mainTexture=texture;
+                obj.GetComponent<MeshRenderer>().sharedMaterial=cloth;
+                if(!cloth.shader.name.StartsWith("MMD/Transparent/")) throw new Exception("Morphable opaque material selected an opaque shader");
+                foreach (var time in new[] {0d,.5d,1d,0d})
+                {
+                    typeof(LibMMD.Unity3D.MmdGameObject).GetMethod("ApplyMaterialOpacity",flags).Invoke(controller,new object[] {opacityMaterials,time});
+                    camera.Render(); RenderTexture.active=target; image.ReadPixels(new Rect(0,0,64,64),0,0); image.Apply();
+                    var pixel=image.GetPixel(32,32);
+                    report += "Material morph time="+time+" "+pixel+"\n";
+                    var expected=time==1 ? 0f : time==.5 ? .75f : 1f;
+                    if(Mathf.Abs(pixel.a-expected)>.02f || (time==.5 && Mathf.Abs(pixel.r-.5f)>.02f)) throw new Exception(report);
+                }
+                controller.UpdateMaterialsConfig(opacityMaterials,new LibMMD.Unity3D.MmdUnityConfig {EnableEdge=LibMMD.Unity3D.MmdConfigSwitch.ForceFalse});
+                if(!cloth.shader.name.StartsWith("MMD/Transparent/")) throw new Exception("Config change lost animated opacity shader");
+                typeof(LibMMD.Unity3D.MmdGameObject).GetField("_motion",flags).SetValue(controller,new LibMMD.Motion.MmdMotion());
+                typeof(LibMMD.Unity3D.MmdGameObject).GetMethod("ApplyMaterialOpacity",flags).Invoke(controller,new object[] {opacityMaterials,1d});
+                if(Mathf.Abs(cloth.GetFloat("_Opacity")-1)>.001f) throw new Exception("Motion switch failed to restore material opacity");
+                report += "PASS: material morph render, rewind, config changes and motion switching\n";
+            }
+            finally { foreach(var m in opacityMaterials) UnityEngine.Object.DestroyImmediate(m); }
             File.WriteAllText("Logs/MmdTransparency.result", report + "PASS\n");
         }
         finally

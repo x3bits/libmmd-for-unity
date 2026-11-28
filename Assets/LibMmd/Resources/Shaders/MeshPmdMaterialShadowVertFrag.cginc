@@ -38,5 +38,6 @@ v2f shadow_vert( appdata_img v )
 half4 shadow_frag( v2f i ) : COLOR
 {
 	float4 tex_color = tex2D(_MainTex, i.uv);
+	clip(tex_color.a * _Opacity - 0.00001);
 	return half4(0, 0, 0, tex_color.a * _Opacity);
 }

@@ -41,5 +41,7 @@ v2f vert( appdata_base v )
 }
 half4 frag( v2f i ) : COLOR
 {
+	// Invisible outlines must not write depth and hide surfaces behind them.
+	clip(_OutlineColor.a * _Opacity - 0.00001);
 	return half4( _OutlineColor.rgb, _OutlineColor.a * _Opacity );
 }

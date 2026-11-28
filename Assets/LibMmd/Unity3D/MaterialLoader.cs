@@ -24,18 +24,18 @@ namespace LibMMD.Unity3D
 			_textureLoader = textureLoader;
 		}
 
-		public UnityEngine.Material LoadMaterial(MmdMaterial mmdMaterial, MmdUnityConfig config) {
+		public UnityEngine.Material LoadMaterial(MmdMaterial mmdMaterial, MmdUnityConfig config, bool animatedOpacity = false) {
 			var mainTexture = _textureLoader.LoadTexture(mmdMaterial.Texture);
-			var isTransparent = mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
+			var isTransparent = animatedOpacity || mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
 			                     IsTextireTransparent(mainTexture);
 			var material = new UnityEngine.Material (GetShader (mmdMaterial, config, isTransparent));
 			ConfigMaterial(mmdMaterial, config, material, mainTexture);
 			return material;
 		}
-		public void RefreshMaterialConfig(MmdMaterial mmdMaterial,MmdUnityConfig config, UnityEngine.Material material)
+		public void RefreshMaterialConfig(MmdMaterial mmdMaterial,MmdUnityConfig config, UnityEngine.Material material, bool animatedOpacity = false)
 		{
 			var mainTexture = _textureLoader.LoadTexture(mmdMaterial.Texture);
-			var isTransparent = mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
+			var isTransparent = animatedOpacity || mmdMaterial.DiffuseColor.a < 0.9999f || mmdMaterial.EdgeColor.a < 0.9999f ||
 			                    IsTextireTransparent(mainTexture);
 			var shaderName = BuildShaderName(mmdMaterial, config, isTransparent);
 			if (!material.shader.name.Equals(shaderName))
@@ -93,7 +93,7 @@ namespace LibMMD.Unity3D
 			}
 		}
 
-		private void RefreshShaderKeywords(MmdMaterial mmdMaterial, MmdUnityConfig config, UnityEngine.Material material)
+		private void RefreshShaderKeywords(MmdMaterial mmdMaterial, MmdUnityConfig config, UnityEngine.Material material, bool animatedOpacity = false)
 		{
 			RefreshDrawSelfShadowKeyword(MmdUnityConfig.DealSwitch(config.EnableDrawSelfShadow, mmdMaterial.DrawSelfShadow),
 				material);
