@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -58,6 +58,11 @@ namespace LibMMD.Unity3D
         private double _playTime;
         private List<List<int>> _partIndexes;
         private List<Vector3[]> _partMorphVertexCache;
+        private MaterialOpacityMorph _materialOpacityMorph;
+        private Vector2[] _appliedAlpha;
+        private UnityEngine.Material[] _appliedAlphaFor;
+        private static readonly int OpacityId = Shader.PropertyToID("_Opacity");
+        private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
         private MaterialLoader _materialLoader;
         private readonly ModelReadConfig _modelReadConfig = new ModelReadConfig {GlobalToonPath = ""};
         private double _restStepTime;
@@ -214,6 +219,7 @@ namespace LibMMD.Unity3D
             ReleaseBonePoseFile();
             MotionPath = path;
             var hasMotionData = LoadMotionKernal(path);
+            if (_materials != null) UpdateMaterialsConfig(_materials, _config);
             _playTime = 0.0;
             UpdateBones();
             UpdateMesh(_playTime);
@@ -336,7 +342,6 @@ namespace LibMMD.Unity3D
         {
             ReleasePreviousMaterials();
             _materials = LoadMaterials(_config);
-            ReorderRender(_materials);
         }
 
         private void ReleasePreviousMaterials()
@@ -355,6 +360,7 @@ namespace LibMMD.Unity3D
         {
             Debug.LogFormat("start load model {0}", filePath);
             _model = ModelReader.LoadMmdModel(filePath, _modelReadConfig);
+            _materialOpacityMorph = new MaterialOpacityMorph(_model);
             Release();
             var directoryInfo = new FileInfo(filePath).Directory;
             if (directoryInfo == null)
@@ -414,12 +420,15 @@ namespace LibMMD.Unity3D
 
         public UnityEngine.Material[] LoadMaterials(MmdUnityConfig config)
         {
+            if (_materialOpacityMorph == null) _materialOpacityMorph = new MaterialOpacityMorph(_model);
+            var animated = _materialOpacityMorph.GetAnimated(_motion);
             var ret = new UnityEngine.Material[_model.Parts.Length];
             for (var i = 0; i < _model.Parts.Length; i++)
             {
-                ret[i] = _materialLoader.LoadMaterial(_model.Parts[i].Material, config);
+                ret[i] = _materialLoader.LoadMaterial(_model.Parts[i].Material, config, animated[i]);
                 //Debug.LogFormat("material {0} render queue {1}", i, ret[i].renderQueue);
             }
+            ReorderRender(ret);
             return ret;
         }
 
@@ -434,10 +443,16 @@ namespace LibMMD.Unity3D
                 throw new ArgumentException(
                     "UpdateMaterialsConfig: material count should be equal to model part count");
             }
+            var animated = _materialOpacityMorph != null ? _materialOpacityMorph.GetAnimated(_motion) : null;
             for (var i = 0; i < _model.Parts.Length; i++)
             {
-                _materialLoader.RefreshMaterialConfig(_model.Parts[i].Material, config, materials[i]);
+                _materialLoader.RefreshMaterialConfig(_model.Parts[i].Material, config, materials[i],
+                    animated != null && animated[i]);
             }
+            // Assigning a new shader resets its custom render queue.
+            ReorderRender(materials);
+            _appliedAlphaFor = null; // ConfigMaterial rewrote _Opacity and _OutlineColor.
+            ApplyMaterialOpacity(materials, _playTime);
         }
 
         private void FillSubMesh(Mesh mesh, int triangleCount, int[] triangles)
@@ -657,6 +672,7 @@ namespace LibMMD.Unity3D
 
         private void UpdateMesh(double poseTime)
         {
+            ApplyMaterialOpacity(_materials, poseTime);
             if (_motionPlayer == null || _model == null)
             {
                 return;
@@ -671,6 +687,29 @@ namespace LibMMD.Unity3D
             }
 
             RefreshMeshByMorphVertexCache();
+        }
+
+        private void ApplyMaterialOpacity(UnityEngine.Material[] materials, double time)
+        {
+            if (_materialOpacityMorph == null || !_materialOpacityMorph.HasAffectedMaterials || materials == null) return;
+            _materialOpacityMorph.Evaluate(_motion, time);
+            if (_appliedAlpha == null || _appliedAlpha.Length != materials.Length || !ReferenceEquals(_appliedAlphaFor, materials))
+            {
+                _appliedAlpha = new Vector2[materials.Length];
+                for (var i = 0; i < _appliedAlpha.Length; i++) _appliedAlpha[i] = new Vector2(float.NaN, float.NaN);
+                _appliedAlphaFor = materials;
+            }
+            for (var i = 0; i < materials.Length; i++)
+            {
+                if (!_materialOpacityMorph.Affected[i]) continue;
+                var alpha = _materialOpacityMorph.Alpha[i];
+                if (alpha == _appliedAlpha[i]) continue; // Most frames change no material.
+                _appliedAlpha[i] = alpha;
+                materials[i].SetFloat(OpacityId, alpha.x);
+                var edge = _model.Parts[i].Material.EdgeColor;
+                edge.a = alpha.y;
+                materials[i].SetColor(OutlineColorId, edge);
+            }
         }
 
         private void RefreshMeshByMorphVertexCache()
@@ -1301,20 +1340,13 @@ namespace LibMMD.Unity3D
             }
         }
         
-        private void ReorderRender(UnityEngine.Material[] materials) {
-            if (materials.Length == 0) {
-                return;
-            }
-            var order = new UnityEngine.Material[materials.Length];
-            Array.Copy (materials, order, materials.Length);
-            order.OrderBy (mat => mat.renderQueue);
+        private static void ReorderRender(UnityEngine.Material[] materials) {
+            // PMX material order defines the layering of facial overlays, eyes,
+            // and hair. Equal queues let Unity reorder these submeshes.
             var lastQueue = int.MinValue;
-            foreach (var mat in order) {
-                if (lastQueue >= mat.renderQueue) {
-                    mat.renderQueue = lastQueue++;
-                } else {
-                    lastQueue = mat.renderQueue;
-                }
+            foreach (var mat in materials) {
+                lastQueue = Math.Max(mat.renderQueue, lastQueue + 1);
+                mat.renderQueue = lastQueue;
             }
         }
     }
