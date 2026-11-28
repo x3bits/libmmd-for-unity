@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -123,6 +123,7 @@ namespace LibMMD.Unity3D
 
             Utils.ClearAllTransformChild(transform);
             _bones = CreateBones(gameObject);
+            _boneTransforms = null;
             if (PhysicsMode == PhysicsModeEnum.Unity)
             {
                 CreateUnityPhysicsCompoments();
@@ -643,15 +644,46 @@ namespace LibMMD.Unity3D
             return true;
         }
 
+        private void CacheBoneTransforms()
+        {
+            _boneTransforms = new Transform[_bones.Length];
+            _boneParents = new int[_bones.Length];
+            for (var i = 0; i < _bones.Length; i++)
+            {
+                _boneTransforms[i] = _bones[i].transform;
+                _boneTransforms[i].localScale = Vector3.one; // Formerly reset every frame.
+                var parent = _model.Bones[i].ParentIndex;
+                // Matches AttachParentsForBone: invalid parents hang off the model root.
+                _boneParents[i] = parent >= 0 && parent < _bones.Length ? parent : -1;
+            }
+        }
+        private Transform[] _boneTransforms;
+        private int[] _boneParents;
+        private static void SetLocalPose(Transform bone, Vector3 position, Quaternion rotation)
+        {
+#if UNITY_2022_1_OR_NEWER
+            bone.SetLocalPositionAndRotation(position, rotation);
+#else
+            bone.localPosition = position;
+            bone.localRotation = rotation;
+#endif
+        }
         private void UpdateBonesByBonePoseImage(BonePoseImage[] poses)
         {
-            var trans = _boneRootGameObject.transform;
-
-            for (var i = 0; i < _bones.Length; ++i)
+            if (_boneTransforms == null || _boneTransforms.Length != _bones.Length) CacheBoneTransforms();
+            for (var i = 0; i < _boneTransforms.Length; ++i)
             {
-                _bones[i].transform.position = trans.TransformPoint(poses[i].Position);
-                _bones[i].transform.rotation = trans.rotation * poses[i].Rotation;
-                _bones[i].transform.localScale = Vector3.one;
+                var pose = poses[i];
+                var parent = _boneParents[i];
+                if (parent < 0)
+                {
+                    SetLocalPose(_boneTransforms[i], pose.Position, pose.Rotation);
+                    continue;
+                }
+                var parentPose = poses[parent];
+                var inverse = Quaternion.Inverse(parentPose.Rotation);
+                SetLocalPose(_boneTransforms[i], inverse * (pose.Position - parentPose.Position),
+                    inverse * pose.Rotation);
             }
         }
 
@@ -661,7 +693,7 @@ namespace LibMMD.Unity3D
             {
                 return;
             }
-            _motionPlayer.CalculateMorphVertexOffset(_model, poseTime, _morphVertexCache);
+            if (!_motionPlayer.CalculateMorphVertexOffsetIfChanged(_model, poseTime, _morphVertexCache)) return;
 
             var verticesLength = _model.Vertices.Length;
             var modelVertices = _model.Vertices;
@@ -697,6 +729,7 @@ namespace LibMMD.Unity3D
 
         private void ResetMesh()
         {
+            if (_motionPlayer != null) _motionPlayer.InvalidateVertexMorphCache();
             var verticesLength = _model.Vertices.Length;
             var modelVertices = _model.Vertices;
             for (var i = 0; i < verticesLength; ++i)

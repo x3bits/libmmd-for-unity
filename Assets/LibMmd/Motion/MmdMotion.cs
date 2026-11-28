@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -102,15 +103,20 @@ namespace LibMMD.Motion
 
         public BonePose GetBonePose(string boneName, double time)
         {
+            var result = new BonePose();
+            GetBonePose(boneName, time, result);
+            return result;
+        }
+        public void GetBonePose(string boneName, double time, BonePose output)
+        {
+            if (output == null) throw new ArgumentNullException("output");
             List<KeyValuePair<int, BoneKeyframe>> keyFrames;
             BoneMotions.TryGetValue(boneName, out keyFrames);
             if (keyFrames == null || keyFrames.Count == 0)
             {
-                return new BonePose
-                {
-                    Translation = Vector3.zero,
-                    Rotation = Quaternion.identity
-                };
+                output.Translation = Vector3.zero;
+                output.Rotation = Quaternion.identity;
+                return;
             }
 
             var dFrame = time * 30.0;
@@ -118,21 +124,17 @@ namespace LibMMD.Motion
             if (keyFrames[0].Key >= dFrame)
             {
                 var key = keyFrames[0].Value;
-                return new BonePose
-                {
-                    Translation = key.Translation,
-                    Rotation = key.Rotation
-                };
+                output.Translation = key.Translation;
+                output.Rotation = key.Rotation;
+                return;
             }
 
             if (keyFrames[keyFrames.Count - 1].Key <= dFrame)
             {
                 var key = keyFrames[keyFrames.Count - 1].Value;
-                return new BonePose
-                {
-                    Translation = key.Translation,
-                    Rotation = key.Rotation
-                };
+                output.Translation = key.Translation;
+                output.Rotation = key.Rotation;
+                return;
             }
 
             var toSearch = new KeyValuePair<int, BoneKeyframe>((int) dFrame, null);
@@ -161,11 +163,9 @@ namespace LibMMD.Motion
             var leftKey = leftBound.Value;
             if (leftFrame == rightFrame)
             {
-                return new BonePose
-                {
-                    Translation = leftKey.Translation,
-                    Rotation = leftKey.Rotation
-                };
+                output.Translation = leftKey.Translation;
+                output.Rotation = leftKey.Rotation;
+                return;
             }
             var baryPos = (float) (dFrame - leftFrame) / (rightFrame - leftFrame);
             var translation = new Vector3();
@@ -177,11 +177,9 @@ namespace LibMMD.Motion
             translation.z = leftKey.Translation.z * (1 - lambda) + rightKey.Translation.z * lambda;
             lambda = leftKey.RInterpolator.Calculate(baryPos);
             var rotation = Quaternion.Lerp(leftKey.Rotation, rightKey.Rotation, lambda);
-            return new BonePose
-            {
-                Translation = translation,
-                Rotation = rotation
-            };
+            output.Translation = translation;
+            output.Rotation = rotation;
+            return;
         }
 
         public MorphPose GetMorphPose(string morphName, int frame)
@@ -242,11 +240,15 @@ namespace LibMMD.Motion
 
         public MorphPose GetMorphPose(string morphName, double time)
         {
+            return new MorphPose(GetMorphWeight(morphName, time));
+        }
+        public float GetMorphWeight(string morphName, double time)
+        {
             List<KeyValuePair<int, MorphKeyframe>> keyFrames;
             MorphMotions.TryGetValue(morphName, out keyFrames);
             if (keyFrames == null || keyFrames.Count == 0)
             {
-                return new MorphPose(0.0f);
+                return 0.0f;
             }
 
             var iFrame = time * 30.0;
@@ -254,13 +256,13 @@ namespace LibMMD.Motion
             if (keyFrames[0].Key >= iFrame)
             {
                 var key = keyFrames[0].Value;
-                return new MorphPose(key.Weight);
+                return key.Weight;
             }
 
             if (keyFrames[keyFrames.Count - 1].Key <= iFrame)
             {
                 var key = keyFrames[keyFrames.Count - 1].Value;
-                return new MorphPose(key.Weight);
+                return key.Weight;
             }
 
             var toSearch = new KeyValuePair<int, MorphKeyframe>((int)iFrame, null);
@@ -289,14 +291,14 @@ namespace LibMMD.Motion
             var leftKey = leftBound.Value;
             if (leftFrame == rightFrame)
             {
-                return new MorphPose(leftKey.Weight);
+                return leftKey.Weight;
             }
             var baryPos = (float) (iFrame - leftFrame) / (rightFrame - leftFrame);
             var lWeight = leftKey.Weight;
             var rWeight = rightKey.Weight;
             var lambda = leftKey.WInterpolator.Calculate(baryPos);
 
-            return new MorphPose(lWeight * (1 - lambda) + rWeight * lambda);
+            return lWeight * (1 - lambda) + rWeight * lambda;
         }
 
         public bool IsBoneRegistered(string boneName)
