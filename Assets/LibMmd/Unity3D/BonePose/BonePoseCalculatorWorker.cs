@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace LibMMD.Unity3D.BonePose
@@ -36,13 +36,14 @@ namespace LibMMD.Unity3D.BonePose
 
         private void Run()
         {
+            var calculators = new List<BonePosePreCalculator>();
             while (true)
             {
                 var shouldContinue = false;
-                List<BonePosePreCalculator> calculators;
                 lock (this)
                 {
-                    calculators = new List<BonePosePreCalculator>(_calculators);
+                    calculators.Clear();
+                    foreach (var calculator in _calculators) calculators.Add(calculator);
                 }
                 foreach (var calculator in calculators)
                 {
