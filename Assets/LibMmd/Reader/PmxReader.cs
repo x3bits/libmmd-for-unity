@@ -223,7 +223,7 @@ namespace LibMMD.Reader
                         {
                             var morphData = new Morph.MaterialMorph();
                             var mmIndex = MmdReaderUtil.ReadIndex(reader, pmxConfig.MaterialIndexSize);
-                            if (mmIndex < model.Parts.Length && mmIndex > 0) //TODO mmdlib的代码里是和bone数比较。确认这个逻辑
+                            if (mmIndex >= 0 && mmIndex < model.Parts.Length)
                             {
                                 morphData.MaterialIndex = mmIndex;
                                 morphData.Global = false;
