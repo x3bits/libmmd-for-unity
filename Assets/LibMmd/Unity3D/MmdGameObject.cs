@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -615,6 +615,10 @@ namespace LibMMD.Unity3D
             _bones[i].transform.localScale = Vector3.one;
         }
 
+        private BonePoseImage[] _displayPoseBuffer;
+        private float _nextSlowLogTime;
+        private int _slowPoseCount;
+
         private bool UpdateBonesByPreCalculate(double timePos, out double poseTime)
         {
             if (_bonePosePreCalculator == null)
@@ -623,23 +627,27 @@ namespace LibMMD.Unity3D
                 return false;
             }
             bool notCalculatedYet;
-            var poses = _bonePosePreCalculator.Take(timePos, out notCalculatedYet, out poseTime);
+            if (_displayPoseBuffer == null || _displayPoseBuffer.Length != _bones.Length)
+                _displayPoseBuffer = new BonePoseImage[_bones.Length];
+            var hasPose = _bonePosePreCalculator.TryTakeInterpolatedInto(timePos, _displayPoseBuffer, out notCalculatedYet, out poseTime);
             if (notCalculatedYet)
             {
-                #if UNITY_EDITOR
-                Debug.LogFormat("pose calculation too slow");
-                #endif
+                // A per-frame Debug.Log is expensive in the editor and makes a
+                // slow calculation slower; report at most once per second.
+                _slowPoseCount++;
+                if (Time.unscaledTime >= _nextSlowLogTime)
+                {
+                    Debug.LogFormat("pose calculation too slow ({0} frames)", _slowPoseCount);
+                    _slowPoseCount = 0;
+                    _nextSlowLogTime = Time.unscaledTime + 1f;
+                }
                 OnMmdEvent(MmdEvent.SlowPoseCalculation);
             }
-            if (poses == null)
+            if (!hasPose)
             {
                 return false;
             }
-            if (poses.Length != _bones.Length)
-            {
-                throw new ArgumentException("poses.Length != _bones.Length");
-            }
-            UpdateBonesByBonePoseImage(poses);
+            UpdateBonesByBonePoseImage(_displayPoseBuffer);
             return true;
         }
 
