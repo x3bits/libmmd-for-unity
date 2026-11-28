@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +9,7 @@ using LibMMD.Reader;
 using LibMMD.Unity3D.BonePose;
 using LibMMD.Util;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace LibMMD.Unity3D
 {
@@ -364,13 +365,15 @@ namespace LibMMD.Unity3D
             var relativePath = directoryInfo.FullName;
             _materialLoader = new MaterialLoader(new TextureLoader(relativePath, DefaultMaxTextureSize));
             var vertCount = _model.Vertices.Length;
-            if (vertCount <= 65535)
+            if (vertCount <= 65535 || SystemInfo.supports32bitsIndexBuffer)
             {
                 var mesh = new Mesh
                 {
+                    indexFormat = vertCount > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16,
                     vertices = new Vector3[vertCount],
                     normals = new Vector3[vertCount]
                 };
+                mesh.MarkDynamic();
                 var triangleCount = _model.TriangleIndexes.Length / 3;
                 var triangles = _model.TriangleIndexes;
                 FillSubMesh(mesh, triangleCount, triangles);
