@@ -40,6 +40,7 @@ Shader "MMD/Transparent/PMDMaterial-with-Outline-NoCastShadow"
 			"Queue" = "Geometry+2"
 			"RenderType" = "Transparent"
 		}
+		// Draw both sides before writing depth.
 		
 		// Surface Shader Pass ( Back )
 		Cull Front
@@ -47,7 +48,7 @@ Shader "MMD/Transparent/PMDMaterial-with-Outline-NoCastShadow"
 		Blend SrcAlpha OneMinusSrcAlpha
 		AlphaTest Greater 0.0
 		CGPROGRAM
-		#pragma surface surf MMD keepalpha
+		#pragma surface surf MMD alpha:fade keepalpha
 		#pragma multi_compile SELFSHADOW_OFF SELFSHADOW_ON
 		#include "MeshPmdMaterialSurface.cginc"
 		ENDCG
@@ -58,10 +59,14 @@ Shader "MMD/Transparent/PMDMaterial-with-Outline-NoCastShadow"
 		Blend SrcAlpha OneMinusSrcAlpha
 		AlphaTest Greater 0.0
 		CGPROGRAM
-		#pragma surface surf MMD keepalpha
+		#pragma surface surf MMD alpha:fade keepalpha
 		#include "MeshPmdMaterialSurface.cginc"
 		ENDCG
 		
+		// Preserve both sides' alpha, then occlude back-facing outlines with surface depth.
+		UsePass "Hidden/LibMMD/TransparentAlpha/DOUBLE"
+		UsePass "Hidden/LibMMD/TransparentAlpha/DEPTH_DOUBLE"
+
 		// Outline Pass
 		Pass
 		{
@@ -74,7 +79,6 @@ Shader "MMD/Transparent/PMDMaterial-with-Outline-NoCastShadow"
 			#include "MeshPmdMaterialVertFrag.cginc"
 			ENDCG
 		}
-	
 	}
 
 	// Other Environment
