@@ -65,10 +65,16 @@ namespace LibMMD.Unity3D
 			return ret;
 		}
 		
+		internal static void DestroyObject(Object obj) {
+			if (obj == null) return;
+			if (Application.isPlaying) Object.Destroy(obj);
+			else Object.DestroyImmediate(obj);
+		}
+
 		public static void ClearAllTransformChild(Transform t) {
 			var itemCount = t.childCount;
-			for (var i = 0; i < itemCount; i++) {
-				Object.Destroy (t.GetChild(i).gameObject);
+			for (var i = itemCount - 1; i >= 0; i--) {
+				DestroyObject(t.GetChild(i).gameObject);
 			}
 		}
 

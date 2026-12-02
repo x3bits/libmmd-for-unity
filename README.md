@@ -12,6 +12,11 @@ Libmmd-for-Unity is a Unity version of [libmmd](https://github.com/itsuhane/libm
 
 ## Usage
 
+### Timeline
+
+Motion and camera tracks support explicit-time playback and scrubbing, with optional
+Play Mode physics and automatic VMD clip duration. See [setup and limitations](Tests/Timeline.md).
+
 ### Run demos
 
 - Download the source code. 

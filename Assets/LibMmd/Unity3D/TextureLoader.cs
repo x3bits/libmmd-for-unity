@@ -75,7 +75,7 @@ namespace LibMMD.Unity3D
                 {
                     continue;
                 }
-                Object.Destroy(tex2D);
+                Utils.DestroyObject(tex2D);
             }
         }
 

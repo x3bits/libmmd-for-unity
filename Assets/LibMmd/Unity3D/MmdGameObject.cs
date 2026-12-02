@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -194,10 +194,6 @@ namespace LibMMD.Unity3D
 
         private void StopBonePoseCalculation()
         {
-            if (PhysicsMode != PhysicsModeEnum.Bullet)
-            {
-                return;
-            }
             if (_bonePosePreCalculator != null)
             {
                 _bonePosePreCalculator.Stop();
@@ -207,6 +203,7 @@ namespace LibMMD.Unity3D
 
         public void LoadMotion(string path)
         {
+            _timelinePhysicsActive = false;
             if (_model == null)
             {
                 throw new InvalidOperationException("model not loaded yet");
@@ -304,7 +301,14 @@ namespace LibMMD.Unity3D
 
         private void OnDestroy()
         {
+            Dispose();
+        }
+
+        public void Dispose()
+        {
             Release();
+            ReleasePreviousMaterials();
+            ReleasePreviousMeshes();
         }
 
         private void CreatePartObjects()
@@ -312,6 +316,7 @@ namespace LibMMD.Unity3D
             var partMeshes = PartMeshes;
             LoadMaterials();
             var modelRootTransform = new GameObject("Model").transform;
+            modelRootTransform.SetParent(transform, false);
             for (var i = 0; i < partMeshes.Count; i++)
             {
                 var part = newMeshPart("Part" + i);
@@ -347,8 +352,9 @@ namespace LibMMD.Unity3D
             }
             foreach (var mat in _materials)
             {
-                Destroy(mat);
+                Utils.DestroyObject(mat);
             }
+            _materials = null;
         }
 
         private void DoLoadModel(string filePath)
@@ -492,12 +498,12 @@ namespace LibMMD.Unity3D
             {
                 foreach (var mesh in PartMeshes)
                 {
-                    Destroy(mesh);
+                    Utils.DestroyObject(mesh);
                 }
                 PartMeshes = null;
             }
             if (Mesh == null) return;
-            Destroy(Mesh);
+            Utils.DestroyObject(Mesh);
             Mesh = null;
         }
 
@@ -768,6 +774,12 @@ namespace LibMMD.Unity3D
 
         private void Release()
         {
+            StopBonePoseCalculation();
+            if (_physicsReactor != null)
+            {
+                _physicsReactor.Dispose();
+                _physicsReactor = null;
+            }
             if (_materialLoader != null)
             {
                 _materialLoader.Dispose();
@@ -780,7 +792,6 @@ namespace LibMMD.Unity3D
                 _bonePoseFileStorage = null;
             }
 
-            StopBonePoseCalculation();
         }
 
         public void ResetMotion()
@@ -805,6 +816,43 @@ namespace LibMMD.Unity3D
         public double GetMotionPos()
         {
             return _playTime;
+        }
+
+        private bool _timelinePhysicsActive;
+        private double _timelineLastTime;
+
+        public bool EvaluateMotionAt(double time, bool simulatePhysics = false)
+        {
+            if (_motionPlayer == null || double.IsNaN(time) || double.IsInfinity(time)) return false;
+            Playing = false;
+            StopBonePoseCalculation();
+            time = Math.Max(0, time);
+            var delta = time - _timelineLastTime;
+            if (simulatePhysics && _timelinePhysicsActive && Math.Abs(delta) < 1e-9) return true;
+            if (simulatePhysics && _timelinePhysicsActive && delta > 0 && delta <= .1)
+            {
+                var steps = Math.Max(1, Math.Min(24, (int)Math.Ceiling(delta * Math.Max(1, PhysicsFps))));
+                var step = (float)(delta / steps);
+                for (var i = 1; i <= steps; i++)
+                {
+                    _motionPlayer.SeekTime(_timelineLastTime + delta * i / steps);
+                    _poser.PrePhysicsPosing();
+                    _physicsReactor.React(step, 2, step);
+                    _poser.PostPhysicsPosing();
+                }
+            }
+            else
+            {
+                _motionPlayer.SeekTime(time);
+                _poser.PrePhysicsPosing();
+                _physicsReactor.Reset();
+                _poser.PostPhysicsPosing();
+            }
+            _timelineLastTime = _playTime = time;
+            _timelinePhysicsActive = simulatePhysics;
+            UpdateBones();
+            UpdateMesh(time);
+            return true;
         }
 
         public void SetMotionPos(double pos)
