@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -135,7 +136,7 @@ namespace LibMMD.Motion
                 };
             }
 
-            var toSearch = new KeyValuePair<int, BoneKeyframe>((int) dFrame, null);
+            var toSearch = new KeyValuePair<int, BoneKeyframe>((int) Math.Ceiling(dFrame), null);
             var rightBoundIndex = keyFrames.BinarySearch(toSearch, BoneKeyframeSearchComparator.Instance);
             if (rightBoundIndex < 0)
             {
@@ -263,7 +264,7 @@ namespace LibMMD.Motion
                 return new MorphPose(key.Weight);
             }
 
-            var toSearch = new KeyValuePair<int, MorphKeyframe>((int)iFrame, null);
+            var toSearch = new KeyValuePair<int, MorphKeyframe>((int)Math.Ceiling(iFrame), null);
             var rightBoundIndex = keyFrames.BinarySearch(toSearch, MorphKeyframeSearchComparator.Instance);
             if (rightBoundIndex < 0)
             {
